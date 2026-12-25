@@ -27,7 +27,8 @@ let
 
   # secrets on top of file, before dist and config set in this module
   start = pkgs.writeShellScript "oxibooru-start" ''
-    cat "$CREDENTIALS_DIRECTORY/secrets" ${configFile} > "$RUNTIME_DIRECTORY/config.toml"
+    set -euo pipefail
+    ${pkgs.coreutils}/bin/cat "$CREDENTIALS_DIRECTORY/secrets" ${configFile} > "$RUNTIME_DIRECTORY/config.toml"
     # static ffmpeg, see server/Dockerfile
     exec ${lib.getExe packages.server} \
       --config-path="$RUNTIME_DIRECTORY/config.toml" \

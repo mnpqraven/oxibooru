@@ -6,7 +6,7 @@ self:
   ...
 }:
 let
-  cfg = config.server.oxibooru;
+  cfg = config.services.oxibooru;
 
   inherit (pkgs.stdenv.hostPlatform) system;
   packages = self.packages.${system};
@@ -31,7 +31,7 @@ let
 in
 with lib;
 {
-  options.server.oxibooru = {
+  options.services.oxibooru = {
     enable = mkEnableOption "oxibooru image board";
     port = mkPort 6666;
 

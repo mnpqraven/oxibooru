@@ -6,7 +6,7 @@ self:
   ...
 }:
 let
-  cfg = config.server.oxibooru;
+  cfg = config.services.oxibooru;
 
   inherit (pkgs.stdenv.hostPlatform) system;
   packages = self.packages.${system};

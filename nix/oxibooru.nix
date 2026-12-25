@@ -31,7 +31,7 @@ let
 in
 with lib;
 {
-  options.server.oxibooru = {
+  options.services.oxibooru = {
     enable = mkEnableOption "oxibooru image board";
     port = mkPort 6666;
 

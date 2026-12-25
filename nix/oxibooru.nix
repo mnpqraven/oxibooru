@@ -16,6 +16,39 @@ let
     lib.recursiveUpdate { data_dir = cfg.dataDir; } cfg.settings
   );
 
+  serverEnv = {
+    SERVER_PORT = toString cfg.port;
+    POSTGRES_HOST = "/run/postgresql";
+    POSTGRES_PORT = toString cfg.database.port;
+    POSTGRES_USER = cfg.user;
+    POSTGRES_PASSWORD = "";
+    POSTGRES_DB = cfg.database.name;
+  };
+
+  # secrets on top of file, before dist and config set in this module
+  start = pkgs.writeShellScript "oxibooru-start" ''
+    cat "$CREDENTIALS_DIRECTORY/secrets" ${configFile} > "$RUNTIME_DIRECTORY/config.toml"
+    # static ffmpeg, see server/Dockerfile
+    exec ${lib.getExe packages.server} \
+      --config-path="$RUNTIME_DIRECTORY/config.toml" \
+      --ffmpeg-path=${lib.getExe pkgs.ffmpeg-headless} "$@"
+  '';
+
+  admin = pkgs.writeShellScriptBin "oxibooru-admin" ''
+    if [ -t 0 ]; then io=--pty; else io=--pipe; fi
+    exec ${config.systemd.package}/bin/systemd-run "$io" --wait --collect --quiet \
+      --uid=${cfg.user} --gid=${cfg.group} \
+      -p LoadCredential=secrets:${cfg.secretsFile} \
+      -p RuntimeDirectory=${cfg.stateDirName}-admin -p RuntimeDirectoryMode=0700 \
+      -p UMask=0027 -p RequiresMountsFor=${cfg.dataDir} \
+      ${
+        lib.concatStringsSep " " (
+          lib.mapAttrsToList (name: value: lib.escapeShellArg "--setenv=${name}=${value}") serverEnv
+        )
+      } \
+      ${start} --admin
+  '';
+
   mkString =
     default:
     lib.mkOption {
@@ -71,16 +104,9 @@ with lib;
       requires = [ "postgresql.target" ];
       wantedBy = [ "multi-user.target" ];
       unitConfig.RequiresMountsFor = [ cfg.dataDir ];
-      # secrets on top of file, before dist and config set in this module
-      script = ''
-        cat "$CREDENTIALS_DIRECTORY/secrets" ${configFile} > "$RUNTIME_DIRECTORY/config.toml"
-        # static ffmpeg, see server/Dockerfile
-        exec ${getExe packages.server} \
-          --config-path="$RUNTIME_DIRECTORY/config.toml" \
-          --ffmpeg-path=${getExe pkgs.ffmpeg-headless}
-      '';
       serviceConfig = {
         Type = "simple";
+        ExecStart = start;
         User = cfg.user;
         Group = cfg.group;
         StateDirectory = cfg.stateDirName;
@@ -90,15 +116,10 @@ with lib;
         LoadCredential = [ "secrets:${cfg.secretsFile}" ];
         UMask = "0027";
       };
-      environment = {
-        SERVER_PORT = toString cfg.port;
-        POSTGRES_HOST = "/run/postgresql";
-        POSTGRES_PORT = toString cfg.database.port;
-        POSTGRES_USER = cfg.user;
-        POSTGRES_PASSWORD = "";
-        POSTGRES_DB = cfg.database.name;
-      };
+      environment = serverEnv;
     };
+
+    environment.systemPackages = [ admin ];
 
     systemd.tmpfiles.rules = [
       "d ${cfg.dataDir} 0750 ${cfg.user} ${cfg.group} -"

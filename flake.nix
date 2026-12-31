@@ -55,6 +55,7 @@
           fileset = lib.fileset.unions [
             ./server/config.toml.dist
             ./server/migrations
+            ./server/templates
             (craneLib.fileset.commonCargoSources ./server)
           ];
         };
@@ -69,25 +70,31 @@
           }
         );
 
-        # TODO: this needs updating when htmlx ships
-        client = pkgs.buildNpmPackage {
-          pname = "oxibooru-client";
-          version = (lib.importTOML ./server/Cargo.toml).package.version;
-          src = ./client;
-          npmDepsHash = "sha256-Cn45jyRkQPkqc9XgqvTvXT2yOjG8uEag1KGwXJ/7GnQ=";
-          dontNpmBuild = true;
-          buildPhase = ''
-            runHook preBuild
-            mkdir -p public
-            BUILD_INFO="nix-$version" node build.js --gzip
-            runHook postBuild
-          '';
+        # @see scripts/fetch_ruffle.sh
+        ruffle = pkgs.stdenvNoCC.mkDerivation rec {
+          pname = "ruffle";
+          version = "0.8.0";
+          src = pkgs.fetchurl {
+            url = "https://registry.npmjs.org/@ruffle-rs/ruffle/-/ruffle-${version}.tgz";
+            hash = "sha512-zN3i1HFjSrH0VhdUlz0c5Fd2aVqYz4pgQ4UlmmeJ/GdCcIdgIl4uWOdPwG+LoU/4JuuNAnPecjtoLbgiSTRCCw==";
+          };
           installPhase = ''
             runHook preInstall
-            cp -r public $out
+            mkdir -p $out
+            cp ruffle.js *.wasm LICENSE* $out/
+            gzip -9 --keep $out/ruffle.js $out/*.wasm
             runHook postInstall
           '';
         };
+
+        # htmx client: server/static served at /static, plus ruffle
+        client =
+          pkgs.runCommand "oxibooru-client-${(lib.importTOML ./server/Cargo.toml).package.version}" { }
+            ''
+              cp -r ${./server/static} $out
+              chmod u+w $out
+              cp -r ${ruffle} $out/ruffle
+            '';
       in
       {
         checks = {
@@ -107,6 +114,10 @@
             nodejs
             ffmpeg-headless
           ];
+          SERVER_PORT = "8081";
+          shellHook = ''
+            ln -sfn ${ruffle} server/static/ruffle
+          '';
         };
       }
     )

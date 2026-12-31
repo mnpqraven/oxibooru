@@ -12,9 +12,7 @@ let
   packages = self.packages.${system};
 
   tomlFormat = pkgs.formats.toml { };
-  configFile = tomlFormat.generate "oxibooru-config.toml" (
-    lib.recursiveUpdate { data_dir = cfg.dataDir; } cfg.settings
-  );
+  configFile = tomlFormat.generate "oxibooru-config.toml" cfg.settings;
 
   mkString =
     default:
@@ -89,6 +87,8 @@ with lib;
         RuntimeDirectoryMode = "0700";
         LoadCredential = [ "secrets:${cfg.secretsFile}" ];
         UMask = "0027";
+        # server builds without `load_env` feature, need this to bind `/data` entrypoint
+        BindPaths = [ "${cfg.dataDir}:/data" ];
       };
       environment = {
         SERVER_PORT = toString cfg.port;
@@ -138,39 +138,31 @@ with lib;
           }
         ];
         locations = {
-          "~ ^/(docs|apidoc)".proxyPass = "http://oxibooru";
-          "~ ^/api$".return = "302 /api/";
-          # proxy from $request_uri, not the location capture: it keeps percent-encoding and the query string
-          "~ ^/api/(.*)$".extraConfig = ''
-            tcp_nodelay on;
-
-            add_header 'Access-Control-Allow-Origin' '*';
-            if ($request_method = 'OPTIONS') {
-              add_header 'Access-Control-Allow-Methods' 'GET, POST, PUT, DELETE, OPTIONS';
-              add_header 'Access-Control-Allow-Headers' 'Authorization, Content-Type';
-              return 200;
-            }
-
-            client_max_body_size 8G;
-
-            gzip on;
-            gzip_comp_level 3;
-            gzip_min_length 20;
-            gzip_proxied expired no-cache no-store private auth;
-            gzip_types text/plain application/json;
-
-            if ($request_uri ~* "/api/(.*)") {
-              proxy_pass http://oxibooru/$1;
-            }
-
-            error_page 500 502 503 504 @badproxy;
-          '';
-          "~ ^/data/posts/[^/]+$" = {
+          "/" = {
             proxyPass = "http://oxibooru";
+            # pass Host for same-origin check
+            # @see https://github.com/NixOS/nixpkgs/blob/nixos-unstable/nixos/modules/services/web-servers/nginx/default.nix#L111
+            recommendedProxySettings = true;
             extraConfig = ''
-              rewrite ^/data/posts/(.+)$ /legacy/redirect/$1 break;
+              tcp_nodelay on;
+              client_max_body_size 8G;
+              error_page 502 503 504 @badproxy;
             '';
           };
+
+          # route "<your_url>/*" to generated static folder
+          "/static/" = {
+            alias = "${packages.client}/";
+            extraConfig = ''
+              sendfile on;
+              tcp_nopush on;
+              gzip_static on;
+              add_header Cache-Control "no-cache";
+            '';
+          };
+
+          # blocks /data and /deleted-posts
+          # @see `data_routes()`
           "/data/" = {
             alias = "${cfg.dataDir}/";
             extraConfig = ''
@@ -182,18 +174,9 @@ with lib;
               error_page 404 @notfound;
             '';
           };
-          "/" = {
-            root = packages.client;
-            tryFiles = "$uri /index.htm";
-            extraConfig = ''
-              sendfile on;
-              tcp_nopush on;
-              tcp_nodelay on;
+          "/data/deleted-posts/".return = "404";
 
-              gzip_static on;
-              gzip_proxied expired no-cache no-store private auth;
-            '';
-          };
+          # aliases
           "@unauthorized".extraConfig = ''
             default_type text/plain;
             return 403 "Unauthorized";

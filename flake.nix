@@ -114,7 +114,7 @@
             nodejs
             ffmpeg-headless
           ];
-          SERVER_PORT = "8081";
+          SERVER_PORT = "8080";
           shellHook = ''
             ln -sfn ${ruffle} server/static/ruffle
           '';

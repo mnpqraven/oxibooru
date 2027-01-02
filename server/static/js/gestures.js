@@ -4,23 +4,35 @@
     let initialX = null;
     let initialY = null;
 
+    function reset() {
+        initialX = null;
+        initialY = null;
+    }
+
     function onTouchStart(e) {
         // propagate up, outside elements won't catch post
         const element = e.target.closest?.("[data-swipe]");
-        console.log(element);
-        initialX = e.touches[0].clientX;
-        initialY = e.touches[0].clientY;
-        console.log('touchStart', initialX, initialY);
+
+        if (!element) reset();
+        else {
+            initialX = e.touches[0].clientX;
+            initialY = e.touches[0].clientY;
+        }
     }
 
     function onTouchEnd(e) {
-        const clientX = e.changedTouches?.[0].clientX;
-        const direction = initialX < clientX // true = ltr
-        const diffX = Math.abs(clientX - initialX)
+        if (initialX === null) return;
 
-        if (diffX >= THRESHOLD) {
-            console.log('opening')
-            open(direction ? '.next-post' : '.previous-post')
+        const clientX = e.changedTouches?.[0].clientX;
+        const clientY = e.changedTouches?.[0].clientY;
+
+        const direction = initialX < clientX; // true = ltr
+        const diffX = Math.abs(clientX - initialX);
+        const diffY = Math.abs(clientY - initialY);
+
+        // big enough X swipe + small enough Y swipe
+        if (diffX >= THRESHOLD && diffX > diffY) {
+            open(direction ? '.next-post' : '.previous-post');
         }
 
     }
